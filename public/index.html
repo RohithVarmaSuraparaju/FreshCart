@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreshCart Market</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://js.stripe.com/v3/"></script>
+</head>
+<body>
+
+<div class="member-banner" id="member-banner" style="display:none"></div>
+
+<header>
+  <div class="brand">🌿 FreshCart Market</div>
+  <div class="search-wrap">
+    <input id="search" type="text" placeholder="Search groceries, pantry staples, supplements, pet food…">
+  </div>
+  <div class="header-actions">
+    <div id="auth-area"></div>
+    <button id="history-btn" class="icon-btn" title="Order history" style="display:none">📦</button>
+    <button id="cart-btn" class="icon-btn">🛒 <span id="cart-count">0</span></button>
+  </div>
+</header>
+
+<nav id="category-chips" class="chips"></nav>
+
+<main>
+  <div id="grid" class="grid"></div>
+</main>
+
+<!-- Auth modal -->
+<div id="auth-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="auth-overlay">✕</button>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="login">Log in</button>
+      <button class="tab-btn" data-tab="signup">Sign up</button>
+    </div>
+    <div id="auth-error" class="error-text"></div>
+    <form id="login-form" class="auth-form">
+      <label>Email<input type="email" id="login-email" required></label>
+      <label>Password<input type="password" id="login-password" required></label>
+      <button type="submit" class="btn-primary">Log in</button>
+    </form>
+    <form id="signup-form" class="auth-form" style="display:none">
+      <label>Name<input type="text" id="signup-name" required></label>
+      <label>Email<input type="email" id="signup-email" required></label>
+      <label>Password (min 8 characters)<input type="password" id="signup-password" required minlength="8"></label>
+      <div id="signup-member-row" style="margin-top:10px; display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="auth-join-member" style="width:auto;">
+        <label for="auth-join-member" style="margin:0; font-size:0.85rem; color:var(--text);">
+          Join Membership for member pricing (demo — no real charge)
+        </label>
+      </div>
+      <button type="submit" class="btn-primary">Create account</button>
+    </form>
+  </div>
+</div>
+
+<!-- Cart overlay -->
+<div id="cart-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="cart-overlay">✕</button>
+    <h2>Your cart</h2>
+    <div id="cart-items"></div>
+    <div id="cart-totals"></div>
+    <button id="checkout-btn" class="btn-primary" style="width:100%; margin-top:12px;">Checkout</button>
+  </div>
+</div>
+
+<!-- Delivery slot step -->
+<div id="slot-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="slot-overlay">✕</button>
+    <h2>Choose a delivery time</h2>
+    <div id="slot-list"></div>
+  </div>
+</div>
+
+<!-- Payment step -->
+<div id="payment-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="payment-overlay">✕</button>
+    <h2>Payment</h2>
+    <div id="payment-summary"></div>
+    <div id="card-element" style="margin:16px 0; padding:12px; border:1px solid var(--border); border-radius:8px;"></div>
+    <div id="payment-error" class="error-text"></div>
+    <button id="pay-btn" class="btn-primary" style="width:100%;">Pay now</button>
+  </div>
+</div>
+
+<!-- Order confirmation -->
+<div id="confirm-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="confirm-overlay">✕</button>
+    <div style="text-align:center; padding:20px 0;">
+      <div style="font-size:48px;">✅</div>
+      <h2>Order placed!</h2>
+      <p id="confirm-text"></p>
+    </div>
+  </div>
+</div>
+
+<!-- Order history -->
+<div id="history-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="history-overlay">✕</button>
+    <h2>Your orders</h2>
+    <div id="history-list"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

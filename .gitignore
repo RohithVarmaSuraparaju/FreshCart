@@ -1,0 +1,6 @@
+node_modules/
+.env
+freshcart.db
+freshcart.db-shm
+freshcart.db-wal
+*.log

@@ -1,0 +1,139 @@
+const express = require('express');
+const { v4: uuid } = require('uuid');
+const db = require('../db');
+const stripe = require('../stripe');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Create an order: validates stock + slot, creates a real Stripe PaymentIntent,
+// and returns a client_secret for the frontend to confirm payment with Stripe.js.
+router.post('/', requireAuth, async (req, res) => {
+  const { items, slotId } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'items[] is required' });
+  }
+  const slot = db.prepare('SELECT * FROM delivery_slots WHERE id = ? AND active = 1').get(slotId);
+  if (!slot) return res.status(400).json({ error: 'Invalid delivery slot' });
+  if (slot.booked >= slot.capacity) return res.status(409).json({ error: 'That delivery slot is full' });
+
+  // Membership is re-checked against the DB right now — never trust a client-claimed
+  // status, and never trust client-sent prices either.
+  const buyer = db.prepare('SELECT is_member FROM users WHERE id = ?').get(req.user.sub);
+  const isMember = !!(buyer && buyer.is_member);
+
+  // Validate items + compute price server-side (never trust client-sent prices)
+  let subtotal = 0;
+  const resolvedItems = [];
+  for (const it of items) {
+    const product = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(it.productId);
+    if (!product) return res.status(400).json({ error: `Unknown product: ${it.productId}` });
+    if (it.qty <= 0) return res.status(400).json({ error: 'Quantity must be positive' });
+    if (product.stock < it.qty) return res.status(409).json({ error: `Not enough stock for ${product.name}` });
+    const unitPrice = isMember ? product.price : (product.list_price ?? product.price);
+    subtotal += unitPrice * it.qty;
+    resolvedItems.push({ product, qty: it.qty, unitPrice });
+  }
+  const delivery = subtotal >= 35 ? 0 : 4.99;
+  const total = subtotal + delivery;
+
+  const orderId = uuid();
+
+  let paymentIntent;
+  try {
+    paymentIntent = await stripe.paymentIntents.create({
+      amount: Math.round(total * 100), // Stripe uses cents
+      currency: 'usd',
+      metadata: { orderId, userId: req.user.sub },
+      automatic_payment_methods: { enabled: true },
+    });
+  } catch (e) {
+    return res.status(502).json({
+      error: 'Could not create payment with Stripe',
+      detail: e.message,
+    });
+  }
+
+  const insertOrder = db.prepare(`
+    INSERT INTO orders (id, user_id, slot_id, subtotal, delivery_fee, total, status, stripe_payment_intent_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?)
+  `);
+  const insertItem = db.prepare(`
+    INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const decrementStock = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
+  const bookSlot = db.prepare('UPDATE delivery_slots SET booked = booked + 1 WHERE id = ?');
+
+  const tx = db.transaction(() => {
+    insertOrder.run(orderId, req.user.sub, slotId, subtotal, delivery, total, paymentIntent.id, Date.now());
+    for (const { product, qty, unitPrice } of resolvedItems) {
+      insertItem.run(uuid(), orderId, product.id, product.name, unitPrice, qty);
+      decrementStock.run(qty, product.id);
+    }
+    bookSlot.run(slotId);
+  });
+  tx();
+
+  res.status(201).json({
+    orderId,
+    total,
+    clientSecret: paymentIntent.client_secret, // frontend uses this with Stripe.js to confirm the card
+    status: 'pending_payment',
+  });
+});
+
+// Stripe calls this when a payment succeeds or fails (configure in Stripe dashboard / `stripe listen`)
+router.post('/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
+  } catch (e) {
+    return res.status(400).send(`Webhook signature verification failed: ${e.message}`);
+  }
+
+  if (event.type === 'payment_intent.succeeded') {
+    const pi = event.data.object;
+    const last4 = pi.charges?.data?.[0]?.payment_method_details?.card?.last4 || null;
+    db.prepare(`UPDATE orders SET status = 'paid', card_last4 = ? WHERE stripe_payment_intent_id = ?`)
+      .run(last4, pi.id);
+  } else if (event.type === 'payment_intent.payment_failed') {
+    const pi = event.data.object;
+    db.prepare(`UPDATE orders SET status = 'payment_failed' WHERE stripe_payment_intent_id = ?`).run(pi.id);
+  }
+
+  res.json({ received: true });
+});
+
+// A signed-in user's own order history
+router.get('/mine', requireAuth, (req, res) => {
+  const orders = db.prepare(`
+    SELECT o.*, s.label AS slot_label
+    FROM orders o JOIN delivery_slots s ON s.id = o.slot_id
+    WHERE o.user_id = ?
+    ORDER BY o.created_at DESC
+  `).all(req.user.sub);
+
+  const itemsStmt = db.prepare('SELECT name, unit_price, qty FROM order_items WHERE order_id = ?');
+  for (const o of orders) o.items = itemsStmt.all(o.id);
+
+  res.json(orders);
+});
+
+// Admin: every order in the system
+router.get('/admin', requireAuth, requireAdmin, (req, res) => {
+  const orders = db.prepare(`
+    SELECT o.*, u.name AS customer_name, u.email AS customer_email, s.label AS slot_label
+    FROM orders o
+    JOIN users u ON u.id = o.user_id
+    JOIN delivery_slots s ON s.id = o.slot_id
+    ORDER BY o.created_at DESC
+  `).all();
+
+  const itemsStmt = db.prepare('SELECT name, unit_price, qty FROM order_items WHERE order_id = ?');
+  for (const o of orders) o.items = itemsStmt.all(o.id);
+
+  res.json(orders);
+});
+
+module.exports = router;
