@@ -2,10 +2,22 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuid } = require('uuid');
+const { rateLimit } = require('express-rate-limit');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
+const { isValidEmail, cleanString } = require('../validate');
 
 const router = express.Router();
+
+// Slow down brute-force guessing on login/signup. Keyed by IP; generous enough
+// for normal use (including re-tries after a typo) but not for scripted attempts.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many attempts — please wait a few minutes and try again' },
+});
 
 function makeToken(user) {
   return jwt.sign(
@@ -15,15 +27,23 @@ function makeToken(user) {
   );
 }
 
-router.post('/signup', (req, res) => {
-  const { name, email, password, joinMembership } = req.body || {};
-  if (!name || !email || !password) {
+router.post('/signup', authLimiter, (req, res) => {
+  const name = cleanString(req.body?.name, 100);
+  const emailRaw = req.body?.email;
+  const password = req.body?.password;
+  const joinMembership = req.body?.joinMembership;
+
+  if (!name || !emailRaw || !password) {
     return res.status(400).json({ error: 'name, email and password are required' });
   }
-  if (password.length < 8) {
-    return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (!isValidEmail(emailRaw)) {
+    return res.status(400).json({ error: 'Please enter a valid email address' });
   }
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email.toLowerCase());
+  if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
+    return res.status(400).json({ error: 'Password must be between 8 and 200 characters' });
+  }
+  const email = emailRaw.trim().toLowerCase();
+  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
   if (existing) return res.status(409).json({ error: 'An account with that email already exists' });
 
   const id = uuid();
@@ -31,7 +51,7 @@ router.post('/signup', (req, res) => {
   db.prepare(`
     INSERT INTO users (id, name, email, password_hash, is_admin, is_member, created_at)
     VALUES (?, ?, ?, ?, 0, ?, ?)
-  `).run(id, name, email.toLowerCase(), hash, joinMembership ? 1 : 0, Date.now());
+  `).run(id, name, email, hash, joinMembership ? 1 : 0, Date.now());
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   res.status(201).json({
@@ -40,11 +60,14 @@ router.post('/signup', (req, res) => {
   });
 });
 
-router.post('/login', (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) return res.status(400).json({ error: 'email and password are required' });
+router.post('/login', authLimiter, (req, res) => {
+  const emailRaw = req.body?.email;
+  const password = req.body?.password;
+  if (!emailRaw || !password || typeof password !== 'string') {
+    return res.status(400).json({ error: 'email and password are required' });
+  }
 
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase());
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(String(emailRaw).trim().toLowerCase());
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }

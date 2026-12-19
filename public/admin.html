@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreshCart Market — Admin</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin-body">
+
+<header>
+  <div class="brand">🌿 FreshCart Market <span class="admin-tag">Admin</span></div>
+  <div class="header-actions">
+    <a href="index.html" class="btn-link">← Storefront</a>
+    <div id="auth-area"></div>
+  </div>
+</header>
+
+<!-- Admin login -->
+<div id="login-screen" class="admin-login">
+  <div class="modal" style="position:static; margin:60px auto;">
+    <h2>Admin sign in</h2>
+    <div id="auth-error" class="error-text"></div>
+    <form id="admin-login-form" class="auth-form">
+      <label>Email<input type="email" id="admin-email" required></label>
+      <label>Password<input type="password" id="admin-password" required></label>
+      <button type="submit" class="btn-primary">Log in</button>
+    </form>
+  </div>
+</div>
+
+<!-- Admin dashboard -->
+<main id="dashboard" style="display:none">
+  <nav class="chips">
+    <button class="chip active" data-view="products">Products</button>
+    <button class="chip" data-view="orders">Orders</button>
+  </nav>
+
+  <section id="view-products" class="admin-view">
+    <div class="admin-toolbar">
+      <h2>Inventory</h2>
+      <button id="new-product-btn" class="btn-primary">+ Add product</button>
+    </div>
+    <table class="admin-table" id="products-table">
+      <thead>
+        <tr>
+          <th>Name</th><th>Category</th><th>Unit</th>
+          <th>Member $</th><th>Retail $</th><th>Stock</th><th>Active</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="products-tbody"></tbody>
+    </table>
+  </section>
+
+  <section id="view-orders" class="admin-view" style="display:none">
+    <h2>Orders</h2>
+    <table class="admin-table" id="orders-table">
+      <thead>
+        <tr>
+          <th>Date</th><th>Customer</th><th>Items</th><th>Slot</th>
+          <th>Total</th><th>Status</th><th>Update</th>
+        </tr>
+      </thead>
+      <tbody id="orders-tbody"></tbody>
+    </table>
+  </section>
+</main>
+
+<!-- Product edit/create overlay -->
+<div id="product-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="product-overlay">✕</button>
+    <h2 id="product-modal-title">Add product</h2>
+    <div id="product-error" class="error-text"></div>
+    <form id="product-form" class="auth-form">
+      <input type="hidden" id="product-id">
+      <label>Name<input type="text" id="p-name" required></label>
+      <label>Category<input type="text" id="p-category" required></label>
+      <label>Unit<input type="text" id="p-unit" required placeholder="e.g. 16 oz bag"></label>
+      <label>Emoji<input type="text" id="p-emoji" placeholder="🛒"></label>
+      <div style="display:flex; gap:10px;">
+        <label style="flex:1;">Member price<input type="number" step="0.01" id="p-price" required></label>
+        <label style="flex:1;">Retail price<input type="number" step="0.01" id="p-list-price"></label>
+      </div>
+      <label>Stock<input type="number" id="p-stock" required></label>
+      <label style="flex-direction:row; align-items:center; gap:8px;">
+        <input type="checkbox" id="p-active" style="width:auto;" checked> Active (visible in storefront)
+      </label>
+      <button type="submit" class="btn-primary">Save</button>
+    </form>
+  </div>
+</div>
+
+<script src="admin.js"></script>
+</body>
+</html>

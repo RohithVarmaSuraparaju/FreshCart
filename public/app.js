@@ -42,6 +42,7 @@ function setAuthUI() {
     area.innerHTML = `
       <span class="user-chip">${me.name}</span>
       ${me.isMember ? '<span class="member-pill">MEMBER</span>' : ''}
+      ${me.isAdmin ? '<a href="admin.html" class="btn-link">Admin</a>' : ''}
       <button class="btn-link" id="logout-btn">Log out</button>
     `;
     document.getElementById('logout-btn').onclick = logout;
@@ -366,20 +367,33 @@ async function openHistory() {
     if (orders.length === 0) {
       list.innerHTML = `<div class="empty-state">No orders yet.</div>`;
     } else {
+      const cancellable = ['pending_payment', 'paid'];
       list.innerHTML = orders.map(o => `
         <div class="history-order">
           <div class="top-row">
             <span>${new Date(o.created_at).toLocaleString()}</span>
-            <span class="status">${o.status.replace('_', ' ')}</span>
+            <span class="status">${o.status.replace(/_/g, ' ')}</span>
           </div>
           <div style="margin:8px 0; font-size:0.9rem;">${o.items.map(it => `${it.name} × ${it.qty}`).join(', ')}</div>
           <div style="display:flex; justify-content:space-between; font-weight:700;">
             <span>${o.slot_label}</span><span>${money(o.total)}</span>
           </div>
+          ${cancellable.includes(o.status) ? `<button class="btn-link" data-cancel="${o.id}" style="margin-top:8px;">Cancel order</button>` : ''}
         </div>
       `).join('');
+      list.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => cancelOrder(btn.dataset.cancel));
     }
     openOverlay('history-overlay');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function cancelOrder(orderId) {
+  if (!confirm('Cancel this order?')) return;
+  try {
+    await api(`/api/orders/${orderId}/cancel`, { method: 'PATCH' });
+    await openHistory();
   } catch (e) {
     alert(e.message);
   }

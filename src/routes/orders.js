@@ -3,8 +3,17 @@ const { v4: uuid } = require('uuid');
 const db = require('../db');
 const stripe = require('../stripe');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { isNonNegativeInt } = require('../validate');
 
 const router = express.Router();
+
+// Fulfillment statuses an admin can move an order through, after Stripe has
+// marked it paid. 'pending_payment' and 'payment_failed' are set by Stripe's
+// webhook, never by this endpoint. 'cancelled' can be reached from anywhere
+// before 'delivered'.
+const ADMIN_STATUSES = ['paid', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+// A customer may only cancel while nothing has been done to fulfill it yet.
+const CUSTOMER_CANCELLABLE_FROM = ['pending_payment', 'paid'];
 
 // Create an order: validates stock + slot, creates a real Stripe PaymentIntent,
 // and returns a client_secret for the frontend to confirm payment with Stripe.js.
@@ -12,6 +21,17 @@ router.post('/', requireAuth, async (req, res) => {
   const { items, slotId } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items[] is required' });
+  }
+  if (items.length > 100) {
+    return res.status(400).json({ error: 'A single order can hold at most 100 line items' });
+  }
+  for (const it of items) {
+    if (!it || typeof it.productId !== 'string' || !isNonNegativeInt(it.qty) || it.qty < 1 || it.qty > 999) {
+      return res.status(400).json({ error: 'Each item needs a productId (string) and a qty between 1 and 999' });
+    }
+  }
+  if (typeof slotId !== 'string') {
+    return res.status(400).json({ error: 'slotId is required' });
   }
   const slot = db.prepare('SELECT * FROM delivery_slots WHERE id = ? AND active = 1').get(slotId);
   if (!slot) return res.status(400).json({ error: 'Invalid delivery slot' });
@@ -28,7 +48,6 @@ router.post('/', requireAuth, async (req, res) => {
   for (const it of items) {
     const product = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(it.productId);
     if (!product) return res.status(400).json({ error: `Unknown product: ${it.productId}` });
-    if (it.qty <= 0) return res.status(400).json({ error: 'Quantity must be positive' });
     if (product.stock < it.qty) return res.status(409).json({ error: `Not enough stock for ${product.name}` });
     const unitPrice = isMember ? product.price : (product.list_price ?? product.price);
     subtotal += unitPrice * it.qty;
@@ -104,6 +123,48 @@ router.post('/webhook', express.raw({ type: 'application/json' }), (req, res) =>
 
   res.json({ received: true });
 });
+
+// Admin: move an order forward (or cancel it) through fulfillment.
+router.patch('/admin/:id/status', requireAuth, requireAdmin, (req, res) => {
+  const { status } = req.body || {};
+  if (!ADMIN_STATUSES.includes(status)) {
+    return res.status(400).json({ error: `status must be one of: ${ADMIN_STATUSES.join(', ')}` });
+  }
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (order.status === 'delivered' || order.status === 'cancelled') {
+    return res.status(409).json({ error: `Order is already ${order.status} and cannot be changed` });
+  }
+
+  if (status === 'cancelled') {
+    restoreStockAndSlot(order);
+  }
+  db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, req.params.id);
+  res.json(db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id));
+});
+
+// Customer: cancel their own order, before it's started being fulfilled.
+router.patch('/:id/cancel', requireAuth, (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(req.params.id, req.user.sub);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (!CUSTOMER_CANCELLABLE_FROM.includes(order.status)) {
+    return res.status(409).json({ error: `An order that is ${order.status} can no longer be cancelled — contact support` });
+  }
+  restoreStockAndSlot(order);
+  db.prepare(`UPDATE orders SET status = 'cancelled' WHERE id = ?`).run(order.id);
+  res.json(db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id));
+});
+
+function restoreStockAndSlot(order) {
+  const items = db.prepare('SELECT product_id, qty FROM order_items WHERE order_id = ?').all(order.id);
+  const restoreStock = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+  const releaseSlot = db.prepare('UPDATE delivery_slots SET booked = MAX(0, booked - 1) WHERE id = ?');
+  const tx = db.transaction(() => {
+    for (const it of items) restoreStock.run(it.qty, it.product_id);
+    releaseSlot.run(order.slot_id);
+  });
+  tx();
+}
 
 // A signed-in user's own order history
 router.get('/mine', requireAuth, (req, res) => {
