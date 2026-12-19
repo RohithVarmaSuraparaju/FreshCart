@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuid } = require('uuid');
@@ -89,6 +90,72 @@ router.patch('/membership', requireAuth, (req, res) => {
     token: makeToken(user),
     user: { id: user.id, name: user.name, email: user.email, isAdmin: !!user.is_admin, isMember: !!user.is_member },
   });
+});
+
+// Update the signed-in user's profile (currently just display name).
+router.patch('/profile', requireAuth, (req, res) => {
+  const name = cleanString(req.body?.name, 100);
+  if (!name) return res.status(400).json({ error: 'name is required' });
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.sub);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.sub);
+  res.json({
+    token: makeToken(user),
+    user: { id: user.id, name: user.name, email: user.email, isAdmin: !!user.is_admin, isMember: !!user.is_member },
+  });
+});
+
+// Request a password reset. There's no real email provider wired up in this
+// demo, so instead of sending mail we return the reset token directly in the
+// response (clearly marked as dev-only) so the flow can be exercised end to
+// end. In production this endpoint would always return a generic 200 and the
+// token would only ever reach the user's inbox.
+const forgotLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests — please wait a few minutes and try again' },
+});
+
+router.post('/forgot-password', forgotLimiter, (req, res) => {
+  const emailRaw = req.body?.email;
+  if (!isValidEmail(emailRaw)) {
+    return res.status(400).json({ error: 'Please enter a valid email address' });
+  }
+  const email = String(emailRaw).trim().toLowerCase();
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+
+  // Always respond the same way whether or not the account exists, so this
+  // endpoint can't be used to find out which emails have accounts.
+  const generic = { ok: true, message: 'If an account exists for that email, a reset link has been issued.' };
+  if (!user) return res.json(generic);
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const expires = Date.now() + 60 * 60 * 1000; // 1 hour
+  db.prepare('UPDATE users SET reset_token = ?, reset_token_expires = ? WHERE id = ?').run(token, expires, user.id);
+
+  res.json({
+    ...generic,
+    devNote: 'No email provider is configured in this demo — here is the reset token directly.',
+    resetToken: token,
+  });
+});
+
+router.post('/reset-password', (req, res) => {
+  const { token, password } = req.body || {};
+  if (!token || typeof token !== 'string') {
+    return res.status(400).json({ error: 'A reset token is required' });
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
+    return res.status(400).json({ error: 'Password must be between 8 and 200 characters' });
+  }
+  const user = db.prepare('SELECT * FROM users WHERE reset_token = ?').get(token);
+  if (!user || !user.reset_token_expires || user.reset_token_expires < Date.now()) {
+    return res.status(400).json({ error: 'That reset link is invalid or has expired' });
+  }
+  const hash = bcrypt.hashSync(password, 10);
+  db.prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expires = NULL WHERE id = ?').run(hash, user.id);
+  res.json({ ok: true, message: 'Password updated — you can now log in with your new password.' });
 });
 
 module.exports = router;

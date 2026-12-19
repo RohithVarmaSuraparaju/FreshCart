@@ -124,3 +124,39 @@ main{ padding:8px 24px 48px; }
 .history-order .top-row{ display:flex; justify-content:space-between; font-size:0.85rem; color:var(--muted); }
 .history-order .status{ font-weight:700; text-transform:capitalize; }
 .empty-state{ color:var(--muted); padding:30px 0; text-align:center; }
+
+/* Wishlist heart on product cards */
+.card{ position:relative; }
+.wish-btn{
+  position:absolute; top:10px; right:10px; background:var(--chip); border:none; border-radius:999px;
+  width:32px; height:32px; font-size:0.95rem; cursor:pointer; display:flex; align-items:center; justify-content:center;
+}
+.wish-btn.active{ background:#e7f3e3; }
+
+/* Star rating row on cards + review modal */
+.rating-row{
+  background:none; border:none; padding:0; text-align:left; cursor:pointer; font-size:0.78rem; color:var(--savings);
+  display:flex; align-items:center; gap:4px;
+}
+.rating-row span{ color:var(--muted); font-weight:600; }
+.rating-row.rating-empty{ color:var(--muted); text-decoration:underline; }
+
+/* Coupon row in cart */
+.coupon-row{ display:flex; gap:8px; margin:12px 0 4px; }
+.coupon-row input{
+  flex:1; padding:9px 10px; border:1px solid var(--border); border-radius:8px; font-size:0.9rem;
+}
+
+/* Order tracking progress bar */
+.tracker{ display:flex; justify-content:space-between; margin:12px 0; position:relative; }
+.tracker::before{
+  content:''; position:absolute; top:7px; left:0; right:0; height:2px; background:var(--border); z-index:0;
+}
+.tracker-step{ flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; position:relative; z-index:1; }
+.tracker-dot{ width:16px; height:16px; border-radius:999px; background:var(--border); border:2px solid var(--surface); }
+.tracker-step.done .tracker-dot{ background:var(--accent); }
+.tracker-label{ font-size:0.62rem; color:var(--muted); text-align:center; }
+.tracker-step.done .tracker-label{ color:var(--accent-dark); font-weight:700; }
+
+/* Account overlay tab panels */
+.account-tab-panel h3{ margin-top:0; font-size:0.95rem; }

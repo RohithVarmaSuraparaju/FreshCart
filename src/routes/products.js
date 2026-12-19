@@ -6,9 +6,17 @@ const { cleanString, isPositiveNumber, isNonNegativeInt } = require('../validate
 
 const router = express.Router();
 
-// Public: list active products (storefront)
+// Public: list active products (storefront), with aggregate rating info so the
+// grid can show stars without a separate request per product.
 router.get('/', (req, res) => {
-  const rows = db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY category, name').all();
+  const rows = db.prepare(`
+    SELECT p.*,
+      (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.product_id = p.id) as rating_avg,
+      (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id) as rating_count
+    FROM products p
+    WHERE p.active = 1
+    ORDER BY p.category, p.name
+  `).all();
   res.json(rows);
 });
 

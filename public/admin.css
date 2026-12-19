@@ -6,8 +6,10 @@
 main{ max-width:1100px; margin:0 auto; }
 .admin-view{ padding:0 24px 48px; }
 .admin-toolbar{
-  display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;
+  display:flex; align-items:center; gap:14px; margin-bottom:16px;
 }
+.admin-toolbar h2{ margin:0; }
+.admin-toolbar .btn-primary{ margin-left:auto; }
 .admin-table{
   width:100%; border-collapse:collapse; background:var(--surface);
   border:1px solid var(--border); border-radius:12px; overflow:hidden;
@@ -28,3 +30,26 @@ main{ max-width:1100px; margin:0 auto; }
 .row-actions .danger{ color:#b4231f; }
 .status-select{ padding:5px 6px; border:1px solid var(--border); border-radius:6px; font-size:0.82rem; }
 .out-of-stock-row{ opacity:0.55; }
+.low-stock-row{ background:#fff6e5; }
+.low-stock-tag{
+  background:#b5582f; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 6px; border-radius:999px; margin-left:4px;
+}
+.low-stock-badge{
+  background:#fff6e5; color:#8a5a1f; border:1px solid #f0d9a8; font-size:0.78rem; font-weight:700;
+  padding:5px 12px; border-radius:999px;
+}
+
+/* Analytics */
+.stats-row{ display:flex; gap:14px; margin-bottom:24px; flex-wrap:wrap; }
+.stat-tile{
+  background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 20px; min-width:140px;
+}
+.stat-value{ font-size:1.5rem; font-weight:800; color:var(--accent-dark); }
+.stat-label{ font-size:0.8rem; color:var(--muted); margin-top:2px; }
+.bar-chart{
+  display:flex; align-items:flex-end; gap:6px; height:160px; background:var(--surface);
+  border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:24px;
+}
+.bar-col{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+.bar{ width:100%; background:var(--accent); border-radius:4px 4px 0 0; min-height:2px; }
+.bar-label{ font-size:0.6rem; color:var(--muted); margin-top:6px; writing-mode:vertical-rl; transform:rotate(180deg); }

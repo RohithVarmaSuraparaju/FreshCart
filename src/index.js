@@ -7,6 +7,11 @@ const authRoutes = require('./routes/auth');
 const productRoutes = require('./routes/products');
 const slotRoutes = require('./routes/slots');
 const orderRoutes = require('./routes/orders');
+const wishlistRoutes = require('./routes/wishlist');
+const reviewRoutes = require('./routes/reviews');
+const couponRoutes = require('./routes/coupons');
+const addressRoutes = require('./routes/addresses');
+const analyticsRoutes = require('./routes/analytics');
 
 const app = express();
 
@@ -28,6 +33,11 @@ app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/slots', slotRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/wishlist', wishlistRoutes);
+app.use('/api', reviewRoutes); // mounts /api/products/:id/reviews
+app.use('/api/coupons', couponRoutes);
+app.use('/api/addresses', addressRoutes);
+app.use('/api/admin/analytics', analyticsRoutes);
 
 // Serve the real frontend (public/) from this same server.
 app.use(express.static(path.join(__dirname, '..', 'public')));

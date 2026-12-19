@@ -18,6 +18,8 @@
   </div>
   <div class="header-actions">
     <div id="auth-area"></div>
+    <button id="wishlist-btn" class="icon-btn" title="Wishlist" style="display:none">💚 <span id="wishlist-count">0</span></button>
+    <button id="account-btn" class="icon-btn" title="Account" style="display:none">👤</button>
     <button id="history-btn" class="icon-btn" title="Order history" style="display:none">📦</button>
     <button id="cart-btn" class="icon-btn">🛒 <span id="cart-count">0</span></button>
   </div>
@@ -42,6 +44,7 @@
       <label>Email<input type="email" id="login-email" required></label>
       <label>Password<input type="password" id="login-password" required></label>
       <button type="submit" class="btn-primary">Log in</button>
+      <button type="button" class="btn-link" id="forgot-password-link" style="margin-top:4px;">Forgot password?</button>
     </form>
     <form id="signup-form" class="auth-form" style="display:none">
       <label>Name<input type="text" id="signup-name" required></label>
@@ -55,6 +58,75 @@
       </div>
       <button type="submit" class="btn-primary">Create account</button>
     </form>
+    <form id="forgot-form" class="auth-form" style="display:none">
+      <p style="font-size:0.85rem; color:var(--muted);">Enter your account email. Since this demo has no email provider wired up, the reset link's token is shown right here instead of being emailed.</p>
+      <label>Email<input type="email" id="forgot-email" required></label>
+      <button type="submit" class="btn-primary">Send reset link</button>
+      <button type="button" class="btn-link" id="back-to-login-link" style="margin-top:4px;">Back to log in</button>
+    </form>
+    <form id="reset-form" class="auth-form" style="display:none">
+      <div id="forgot-result" style="font-size:0.85rem; margin-bottom:8px;"></div>
+      <label>Reset token<input type="text" id="reset-token" required></label>
+      <label>New password (min 8 characters)<input type="password" id="reset-password" required minlength="8"></label>
+      <button type="submit" class="btn-primary">Reset password</button>
+      <button type="button" class="btn-link" id="back-to-login-link-2" style="margin-top:4px;">Back to log in</button>
+    </form>
+  </div>
+</div>
+
+<!-- Account overlay: profile, address book, wishlist -->
+<div id="account-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="account-overlay">✕</button>
+    <div class="tabs">
+      <button class="tab-btn active" data-account-tab="profile">Profile</button>
+      <button class="tab-btn" data-account-tab="addresses">Addresses</button>
+      <button class="tab-btn" data-account-tab="wishlist">Wishlist</button>
+    </div>
+
+    <div id="account-profile-tab" class="account-tab-panel">
+      <div id="profile-error" class="error-text"></div>
+      <form id="profile-form" class="auth-form">
+        <label>Name<input type="text" id="profile-name" required></label>
+        <button type="submit" class="btn-primary">Save</button>
+      </form>
+    </div>
+
+    <div id="account-addresses-tab" class="account-tab-panel" style="display:none">
+      <div id="address-list"></div>
+      <h3 style="margin-top:16px;">Add a new address</h3>
+      <div id="address-error" class="error-text"></div>
+      <form id="address-form" class="auth-form">
+        <label>Label<input type="text" id="addr-label" placeholder="Home" required></label>
+        <label>Address line 1<input type="text" id="addr-line1" required></label>
+        <label>Address line 2 (optional)<input type="text" id="addr-line2"></label>
+        <label>City<input type="text" id="addr-city" required></label>
+        <label>State<input type="text" id="addr-state" required></label>
+        <label>ZIP<input type="text" id="addr-zip" required></label>
+        <label>Phone (optional)<input type="text" id="addr-phone"></label>
+        <div style="margin-top:8px; display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" id="addr-default" style="width:auto;">
+          <label for="addr-default" style="margin:0; font-size:0.85rem;">Set as default</label>
+        </div>
+        <button type="submit" class="btn-primary">Add address</button>
+      </form>
+    </div>
+
+    <div id="account-wishlist-tab" class="account-tab-panel" style="display:none">
+      <div id="wishlist-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Product detail / reviews overlay -->
+<div id="product-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="product-overlay">✕</button>
+    <div id="product-detail-head"></div>
+    <h3 style="margin-top:16px;">Reviews</h3>
+    <div id="review-summary"></div>
+    <div id="review-list"></div>
+    <div id="review-form-wrap" style="margin-top:12px;"></div>
   </div>
 </div>
 
@@ -64,6 +136,11 @@
     <button class="close-btn" data-close="cart-overlay">✕</button>
     <h2>Your cart</h2>
     <div id="cart-items"></div>
+    <div class="coupon-row">
+      <input type="text" id="coupon-input" placeholder="Coupon code">
+      <button id="coupon-apply-btn" class="btn-link">Apply</button>
+    </div>
+    <div id="coupon-message" class="error-text"></div>
     <div id="cart-totals"></div>
     <button id="checkout-btn" class="btn-primary" style="width:100%; margin-top:12px;">Checkout</button>
   </div>
@@ -75,6 +152,17 @@
     <button class="close-btn" data-close="slot-overlay">✕</button>
     <h2>Choose a delivery time</h2>
     <div id="slot-list"></div>
+  </div>
+</div>
+
+<!-- Delivery address step (optional — orders can proceed without a saved address) -->
+<div id="checkout-address-overlay" class="overlay" style="display:none">
+  <div class="modal">
+    <button class="close-btn" data-close="checkout-address-overlay">✕</button>
+    <h2>Delivery address</h2>
+    <div id="checkout-address-list"></div>
+    <button id="checkout-address-skip-btn" class="btn-link" style="margin-top:10px;">Continue without saving an address</button>
+    <button id="checkout-address-manage-btn" class="btn-link">Manage addresses</button>
   </div>
 </div>
 

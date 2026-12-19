@@ -60,12 +60,65 @@ CREATE TABLE IF NOT EXISTS order_items (
   unit_price REAL NOT NULL,
   qty INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wishlist_items (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  rating INTEGER NOT NULL,
+  comment TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS coupons (
+  code TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  value REAL NOT NULL,
+  min_order REAL NOT NULL DEFAULT 0,
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  expires_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS addresses (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  label TEXT NOT NULL,
+  line1 TEXT NOT NULL,
+  line2 TEXT,
+  city TEXT NOT NULL,
+  state TEXT NOT NULL,
+  zip TEXT NOT NULL,
+  phone TEXT,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
 `);
 
 // Safe, idempotent migrations for databases created before membership/list-price existed.
 const migrations = [
   `ALTER TABLE users ADD COLUMN is_member INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE products ADD COLUMN list_price REAL`,
+  `ALTER TABLE users ADD COLUMN reset_token TEXT`,
+  `ALTER TABLE users ADD COLUMN reset_token_expires INTEGER`,
+  `ALTER TABLE orders ADD COLUMN coupon_code TEXT`,
+  `ALTER TABLE orders ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN address_id TEXT`,
+  `ALTER TABLE orders ADD COLUMN estimated_delivery TEXT`,
+  `ALTER TABLE orders ADD COLUMN admin_notes TEXT`,
+  `ALTER TABLE orders ADD COLUMN driver_name TEXT`,
+  `ALTER TABLE orders ADD COLUMN driver_phone TEXT`,
 ];
 for (const sql of migrations) {
   try { db.exec(sql); } catch (e) { /* column already exists — fine */ }
