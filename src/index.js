@@ -12,6 +12,7 @@ const reviewRoutes = require('./routes/reviews');
 const couponRoutes = require('./routes/coupons');
 const addressRoutes = require('./routes/addresses');
 const analyticsRoutes = require('./routes/analytics');
+const { STORE_LOCATION } = require('./storeLocation');
 
 const app = express();
 
@@ -27,6 +28,12 @@ app.get('/api/health', (req, res) => res.json({ ok: true, service: 'freshcart-ba
 // leaves this endpoint's scope — only the publishable key is exposed here.
 app.get('/api/config', (req, res) => {
   res.json({ stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '' });
+});
+
+// Fixed coordinates of the (demo) store, so the live delivery map can draw a
+// start point without hardcoding the same numbers on the client.
+app.get('/api/store-location', (req, res) => {
+  res.json(STORE_LOCATION);
 });
 
 app.use('/api/auth', authRoutes);

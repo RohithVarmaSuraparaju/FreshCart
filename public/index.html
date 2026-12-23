@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FreshCart Market</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <script src="https://js.stripe.com/v3/"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
 </head>
 <body>
 
@@ -247,6 +249,17 @@
     <button class="close-btn" data-close="history-overlay">✕</button>
     <h2>Your orders</h2>
     <div id="history-list"></div>
+  </div>
+</div>
+
+<!-- Live driver map -->
+<div id="driver-map-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="driver-map-overlay">✕</button>
+    <h2>Track your delivery</h2>
+    <div id="driver-map-status" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
+    <div id="driver-map" class="driver-map"></div>
+    <div class="gps-status" style="margin-top:8px;">📍 Driver location is simulated for this demo — no real GPS feed is connected.</div>
   </div>
 </div>
 

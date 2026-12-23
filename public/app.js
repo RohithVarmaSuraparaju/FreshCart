@@ -691,6 +691,17 @@ const TRACKING_STEPS = ['pending_payment', 'paid', 'preparing', 'out_for_deliver
 const STEP_LABELS = { pending_payment: 'Placed', paid: 'Paid', preparing: 'Preparing', out_for_delivery: 'Out for delivery', delivered: 'Delivered' };
 // Statuses that still change on their own, so the list is worth auto-refreshing.
 const LIVE_STATUSES = ['pending_payment', 'paid', 'preparing', 'out_for_delivery'];
+// Statuses where a driver is in motion and the live map is worth showing.
+const TRACKABLE_STATUSES = ['preparing', 'out_for_delivery'];
+
+let storeLocation = null;
+let driverMap = null, driverMarker = null, storeMarkerObj = null, destMarkerObj = null;
+let driverMapTimer = null;
+let driverMapOrder = null;
+
+async function loadStoreLocation() {
+  try { storeLocation = await api('/api/store-location'); } catch (e) { storeLocation = null; }
+}
 
 async function openHistory() {
   await refreshHistory();
@@ -751,8 +762,9 @@ function renderHistoryList(orders) {
         <span>${o.slot_label}</span><span>${money(o.total)}</span>
       </div>
       ${o.discount_amount > 0 ? `<div style="font-size:0.8rem; color:var(--muted);">Coupon ${o.coupon_code} applied: −${money(o.discount_amount)}</div>` : ''}
-      <div style="display:flex; gap:10px; margin-top:8px;">
+      <div style="display:flex; gap:10px; margin-top:8px; flex-wrap:wrap;">
         ${cancellable.includes(o.status) ? `<button class="btn-link" data-cancel="${o.id}">Cancel order</button>` : ''}
+        ${TRACKABLE_STATUSES.includes(o.status) ? `<button class="btn-link" data-track-map="${o.id}">🗺️ Track on map</button>` : ''}
         <button class="btn-link" data-reorder="${o.id}">Buy it again</button>
       </div>
     </div>
@@ -760,6 +772,7 @@ function renderHistoryList(orders) {
   }).join('');
   list.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => cancelOrder(btn.dataset.cancel));
   list.querySelectorAll('[data-reorder]').forEach(btn => btn.onclick = () => reorder(btn.dataset.reorder, orders));
+  list.querySelectorAll('[data-track-map]').forEach(btn => btn.onclick = () => openDriverMap(orders.find(o => o.id === btn.dataset.trackMap)));
 }
 
 async function cancelOrder(orderId) {
@@ -801,6 +814,100 @@ function reorder(orderId, orders) {
   if (limited > 0) msg += ` Some quantities were reduced due to stock.`;
   if (unavailable > 0) msg += ` ${unavailable} item${unavailable === 1 ? ' is' : 's are'} no longer available.`;
   if (added > 0 || limited > 0 || unavailable > 0) alert(msg);
+}
+
+// ---------- Live driver map ----------
+// There's no real delivery fleet behind this demo, so the driver's position is
+// simulated: it glides from the store toward the delivery address over an
+// assumed ~6-minute transit window, based on how long the order has been
+// "out for delivery". This is cosmetic, and is labeled as simulated in the UI.
+const DRIVER_TRANSIT_MS = 6 * 60 * 1000;
+
+function driverProgressFor(order) {
+  if (order.status === 'delivered') return 1;
+  if (order.status !== 'out_for_delivery') return 0; // still at the store while preparing
+  const elapsed = Date.now() - order.created_at;
+  return Math.min(0.95, Math.max(0.05, elapsed / DRIVER_TRANSIT_MS));
+}
+
+async function openDriverMap(order) {
+  if (!order) return;
+  if (!storeLocation) await loadStoreLocation();
+  driverMapOrder = order;
+
+  const statusEl = document.getElementById('driver-map-status');
+  const hasDest = order.dest_lat != null && order.dest_lng != null;
+  statusEl.textContent = hasDest
+    ? `Delivering to ${order.dest_line1 || 'your address'} — ${STEP_LABELS[order.status] || order.status}`
+    : `No saved GPS location for this address — showing an approximate route. ${STEP_LABELS[order.status] || order.status}`;
+
+  openOverlay('driver-map-overlay');
+
+  // Leaflet needs real layout dimensions to size itself, so the map is
+  // (re)initialized just after the overlay becomes visible.
+  requestAnimationFrame(() => {
+    const store = storeLocation || { lat: 30.2672, lng: -97.7431, label: 'Store' };
+    const dest = hasDest
+      ? { lat: order.dest_lat, lng: order.dest_lng }
+      : { lat: store.lat + 0.01, lng: store.lng + 0.012 };
+
+    if (!driverMap) {
+      driverMap = L.map('driver-map');
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 18,
+      }).addTo(driverMap);
+    }
+    driverMap.invalidateSize();
+    driverMap.fitBounds([[store.lat, store.lng], [dest.lat, dest.lng]], { padding: [40, 40] });
+
+    const icon = (emoji) => L.divIcon({ className: '', html: `<div class="driver-pin-icon">${emoji}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+
+    if (storeMarkerObj) storeMarkerObj.remove();
+    if (destMarkerObj) destMarkerObj.remove();
+    storeMarkerObj = L.marker([store.lat, store.lng], { icon: icon('🏬') }).addTo(driverMap).bindPopup(store.label || 'Store');
+    destMarkerObj = L.marker([dest.lat, dest.lng], { icon: icon('📍') }).addTo(driverMap).bindPopup(hasDest ? 'Delivery address' : 'Approximate delivery area');
+
+    const progress = driverProgressFor(order);
+    const driverPos = {
+      lat: store.lat + (dest.lat - store.lat) * progress,
+      lng: store.lng + (dest.lng - store.lng) * progress,
+    };
+    if (driverMarker) driverMarker.remove();
+    driverMarker = L.marker([driverPos.lat, driverPos.lng], { icon: icon('🚚') }).addTo(driverMap).bindPopup('Your driver');
+  });
+
+  if (driverMapTimer) clearInterval(driverMapTimer);
+  driverMapTimer = setInterval(() => updateDriverPosition(), 3000);
+}
+
+function updateDriverPosition() {
+  if (!driverMap || !driverMarker || !driverMapOrder) return;
+  const store = storeLocation || { lat: 30.2672, lng: -97.7431 };
+  const order = driverMapOrder;
+  const hasDest = order.dest_lat != null && order.dest_lng != null;
+  const dest = hasDest ? { lat: order.dest_lat, lng: order.dest_lng } : { lat: store.lat + 0.01, lng: store.lng + 0.012 };
+  const progress = driverProgressFor(order);
+  const target = {
+    lat: store.lat + (dest.lat - store.lat) * progress,
+    lng: store.lng + (dest.lng - store.lng) * progress,
+  };
+  // Glide to the new position instead of jumping, so periodic updates read as motion.
+  const start = driverMarker.getLatLng();
+  const steps = 20;
+  let i = 0;
+  const glide = setInterval(() => {
+    i++;
+    const t = i / steps;
+    driverMarker.setLatLng([start.lat + (target.lat - start.lat) * t, start.lng + (target.lng - start.lng) * t]);
+    if (i >= steps) clearInterval(glide);
+  }, 40);
+  if (progress >= 1 && driverMapTimer) { clearInterval(driverMapTimer); driverMapTimer = null; }
+}
+
+function closeDriverMap() {
+  if (driverMapTimer) { clearInterval(driverMapTimer); driverMapTimer = null; }
+  driverMapOrder = null;
 }
 
 // ---------- Overlay helpers ----------
@@ -855,6 +962,7 @@ function renderProfileMembershipCard() {
 document.querySelectorAll('[data-close]').forEach(btn => btn.onclick = () => {
   closeOverlay(btn.dataset.close);
   if (btn.dataset.close === 'history-overlay' && historyPollTimer) { clearInterval(historyPollTimer); historyPollTimer = null; }
+  if (btn.dataset.close === 'driver-map-overlay') closeDriverMap();
 });
 
 document.querySelectorAll('#auth-overlay .tab-btn[data-tab]').forEach(btn => {
@@ -1027,3 +1135,4 @@ document.getElementById('clear-filters-btn').onclick = () => {
 setAuthUI();
 loadProducts();
 loadMembershipPlans();
+loadStoreLocation();

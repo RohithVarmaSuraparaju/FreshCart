@@ -246,8 +246,10 @@ function restoreStockAndSlot(order) {
 // A signed-in user's own order history
 router.get('/mine', requireAuth, (req, res) => {
   const orders = db.prepare(`
-    SELECT o.*, s.label AS slot_label
-    FROM orders o JOIN delivery_slots s ON s.id = o.slot_id
+    SELECT o.*, s.label AS slot_label, a.lat AS dest_lat, a.lng AS dest_lng, a.line1 AS dest_line1
+    FROM orders o
+    JOIN delivery_slots s ON s.id = o.slot_id
+    LEFT JOIN addresses a ON a.id = o.address_id
     WHERE o.user_id = ?
     ORDER BY o.created_at DESC
   `).all(req.user.sub);
