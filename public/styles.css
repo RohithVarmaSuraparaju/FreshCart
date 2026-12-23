@@ -161,6 +161,17 @@ main{ padding:8px 24px 48px; }
 /* Account overlay tab panels */
 .account-tab-panel h3{ margin-top:0; font-size:0.95rem; }
 
+/* Profile tab: membership summary card */
+.profile-membership-card{ margin-bottom:16px; }
+.membership-card-inner{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  background:var(--chip); border:1px solid var(--border); border-radius:10px; padding:12px 14px; font-size:0.85rem;
+}
+
+/* GPS "use my location" control on the address form */
+.gps-btn{ display:inline-flex; align-items:center; gap:4px; margin:4px 0 8px; }
+.gps-status{ font-size:0.78rem; color:var(--muted); margin-bottom:8px; min-height:1em; }
+
 /* ---------- Visual polish: motion, depth, micro-interactions ---------- */
 *{ scrollbar-width:thin; }
 body{ -webkit-font-smoothing:antialiased; }

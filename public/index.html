@@ -116,9 +116,13 @@
     </div>
 
     <div id="account-profile-tab" class="account-tab-panel">
+      <div id="profile-membership-card" class="profile-membership-card"></div>
+      <h3>Your details</h3>
       <div id="profile-error" class="error-text"></div>
       <form id="profile-form" class="auth-form">
         <label>Name<input type="text" id="profile-name" required></label>
+        <label>Email<input type="text" id="profile-email" disabled></label>
+        <label>Phone (optional)<input type="text" id="profile-phone" placeholder="(555) 555-0100"></label>
         <button type="submit" class="btn-primary">Save</button>
       </form>
     </div>
@@ -126,6 +130,8 @@
     <div id="account-addresses-tab" class="account-tab-panel" style="display:none">
       <div id="address-list"></div>
       <h3 style="margin-top:16px;">Add a new address</h3>
+      <button type="button" id="addr-use-gps-btn" class="btn-link gps-btn">📍 Use my current location</button>
+      <div id="addr-gps-status" class="gps-status"></div>
       <div id="address-error" class="error-text"></div>
       <form id="address-form" class="auth-form">
         <label>Label<input type="text" id="addr-label" placeholder="Home" required></label>
@@ -135,6 +141,8 @@
         <label>State<input type="text" id="addr-state" required></label>
         <label>ZIP<input type="text" id="addr-zip" required></label>
         <label>Phone (optional)<input type="text" id="addr-phone"></label>
+        <input type="hidden" id="addr-lat">
+        <input type="hidden" id="addr-lng">
         <div style="margin-top:8px; display:flex; align-items:center; gap:8px;">
           <input type="checkbox" id="addr-default" style="width:auto;">
           <label for="addr-default" style="margin:0; font-size:0.85rem;">Set as default</label>

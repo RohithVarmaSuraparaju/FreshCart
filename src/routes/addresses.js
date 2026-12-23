@@ -11,6 +11,11 @@ router.get('/', requireAuth, (req, res) => {
   res.json(rows);
 });
 
+function toFiniteNumberOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 function validateAddressBody(body) {
   const label = cleanString(body?.label, 50) || 'Home';
   const line1 = cleanString(body?.line1, 150);
@@ -19,10 +24,14 @@ function validateAddressBody(body) {
   const state = cleanString(body?.state, 50);
   const zip = cleanString(body?.zip, 20);
   const phone = cleanString(body?.phone, 30) || null;
+  // Optional GPS coordinates, usually filled in by the "Use my current
+  // location" button on the address form (reverse-geocoded client-side).
+  const lat = body?.lat != null ? toFiniteNumberOrNull(body.lat) : null;
+  const lng = body?.lng != null ? toFiniteNumberOrNull(body.lng) : null;
   if (!line1 || !city || !state || !zip) {
     return { error: 'line1, city, state and zip are required' };
   }
-  return { label, line1, line2, city, state, zip, phone };
+  return { label, line1, line2, city, state, zip, phone, lat, lng };
 }
 
 router.post('/', requireAuth, (req, res) => {
@@ -39,9 +48,9 @@ router.post('/', requireAuth, (req, res) => {
     const countRow = db.prepare('SELECT COUNT(*) as c FROM addresses WHERE user_id = ?').get(req.user.sub);
     const isDefault = makeDefault || countRow.c === 0 ? 1 : 0;
     db.prepare(`
-      INSERT INTO addresses (id, user_id, label, line1, line2, city, state, zip, phone, is_default, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, req.user.sub, parsed.label, parsed.line1, parsed.line2, parsed.city, parsed.state, parsed.zip, parsed.phone, isDefault, Date.now());
+      INSERT INTO addresses (id, user_id, label, line1, line2, city, state, zip, phone, is_default, created_at, lat, lng)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, req.user.sub, parsed.label, parsed.line1, parsed.line2, parsed.city, parsed.state, parsed.zip, parsed.phone, isDefault, Date.now(), parsed.lat, parsed.lng);
   });
   tx();
   res.status(201).json(db.prepare('SELECT * FROM addresses WHERE id = ?').get(id));
@@ -61,9 +70,9 @@ router.patch('/:id', requireAuth, (req, res) => {
     }
     const isDefault = req.body?.isDefault !== undefined ? (req.body.isDefault ? 1 : 0) : existing.is_default;
     db.prepare(`
-      UPDATE addresses SET label=?, line1=?, line2=?, city=?, state=?, zip=?, phone=?, is_default=?
+      UPDATE addresses SET label=?, line1=?, line2=?, city=?, state=?, zip=?, phone=?, is_default=?, lat=?, lng=?
       WHERE id=?
-    `).run(parsed.label, parsed.line1, parsed.line2, parsed.city, parsed.state, parsed.zip, parsed.phone, isDefault, req.params.id);
+    `).run(parsed.label, parsed.line1, parsed.line2, parsed.city, parsed.state, parsed.zip, parsed.phone, isDefault, parsed.lat, parsed.lng, req.params.id);
   });
   tx();
   res.json(db.prepare('SELECT * FROM addresses WHERE id = ?').get(req.params.id));

@@ -147,6 +147,7 @@ async function selectMembershipPlan(plan) {
     localStorage.setItem('fc_token', token);
     setAuthUI();
     renderMembershipOverlay();
+    if (document.getElementById('profile-membership-card')) renderProfileMembershipCard();
     renderGrid();
     renderCart();
   } catch (e) {
@@ -504,6 +505,7 @@ function renderAddressTab() {
       <div class="history-order">
         <div class="top-row"><span>${a.label}${a.is_default ? ' <span class="member-pill">DEFAULT</span>' : ''}</span></div>
         <div style="font-size:0.9rem; margin:4px 0;">${a.line1}${a.line2 ? ', ' + a.line2 : ''}, ${a.city}, ${a.state} ${a.zip}</div>
+        ${a.lat != null && a.lng != null ? `<div style="font-size:0.75rem; color:var(--muted);">📍 GPS location saved</div>` : ''}
         ${!a.is_default ? `<button class="btn-link" data-set-default="${a.id}">Make default</button>` : ''}
         <button class="btn-link" data-delete-addr="${a.id}">Delete</button>
       </div>
@@ -817,6 +819,9 @@ function showAuthPanel(which) {
 function openAccountOverlay(initialTab) {
   const tab = initialTab || 'profile';
   document.getElementById('profile-name').value = me ? me.name : '';
+  document.getElementById('profile-email').value = me ? me.email : '';
+  document.getElementById('profile-phone').value = me && me.phone ? me.phone : '';
+  renderProfileMembershipCard();
   document.querySelectorAll('#account-overlay .tab-btn[data-account-tab]').forEach(b => b.classList.toggle('active', b.dataset.accountTab === tab));
   document.getElementById('account-profile-tab').style.display = tab === 'profile' ? '' : 'none';
   document.getElementById('account-addresses-tab').style.display = tab === 'addresses' ? '' : 'none';
@@ -824,6 +829,26 @@ function openAccountOverlay(initialTab) {
   renderAddressTab();
   renderWishlistTab();
   openOverlay('account-overlay');
+}
+
+function renderProfileMembershipCard() {
+  const card = document.getElementById('profile-membership-card');
+  if (!me) { card.innerHTML = ''; return; }
+  if (me.isMember) {
+    const until = me.membershipExpiresAt ? new Date(me.membershipExpiresAt).toLocaleDateString() : '';
+    card.innerHTML = `
+      <div class="membership-card-inner">
+        <div><span class="member-pill">MEMBER</span> ${planLabel(me.membershipPlan)} plan${until ? ` · renews/expires ${until}` : ''}</div>
+        <button class="btn-link" id="profile-manage-membership-btn">Manage</button>
+      </div>`;
+  } else {
+    card.innerHTML = `
+      <div class="membership-card-inner">
+        <div>Not a member yet — join to unlock lower prices on everything.</div>
+        <button class="btn-link" id="profile-manage-membership-btn">See plans</button>
+      </div>`;
+  }
+  document.getElementById('profile-manage-membership-btn').onclick = openMembershipOverlay;
 }
 
 // ---------- Wiring ----------
@@ -892,10 +917,11 @@ document.getElementById('reset-form').onsubmit = async (e) => {
 document.getElementById('profile-form').onsubmit = async (e) => {
   e.preventDefault();
   const name = document.getElementById('profile-name').value;
+  const phone = document.getElementById('profile-phone').value;
   const errEl = document.getElementById('profile-error');
   errEl.textContent = '';
   try {
-    const data = await api('/api/auth/profile', { method: 'PATCH', body: JSON.stringify({ name }) });
+    const data = await api('/api/auth/profile', { method: 'PATCH', body: JSON.stringify({ name, phone }) });
     me = data.user;
     token = data.token;
     localStorage.setItem('fc_user', JSON.stringify(me));
@@ -919,15 +945,58 @@ document.getElementById('address-form').onsubmit = async (e) => {
     zip: document.getElementById('addr-zip').value,
     phone: document.getElementById('addr-phone').value,
     isDefault: document.getElementById('addr-default').checked,
+    lat: document.getElementById('addr-lat').value || null,
+    lng: document.getElementById('addr-lng').value || null,
   };
   try {
     await api('/api/addresses', { method: 'POST', body: JSON.stringify(body) });
     await loadAddresses();
     renderAddressTab();
     e.target.reset();
+    document.getElementById('addr-gps-status').textContent = '';
   } catch (err) {
     errEl.textContent = err.message;
   }
+};
+
+// ---------- GPS: "Use my current location" ----------
+// Reads the browser's geolocation, then reverse-geocodes the coordinates to a
+// street address via OpenStreetMap's free Nominatim API (no key required).
+// This runs in the shopper's own browser, so it needs their permission and an
+// internet connection — it has nothing to do with the server.
+document.getElementById('addr-use-gps-btn').onclick = () => {
+  const statusEl = document.getElementById('addr-gps-status');
+  if (!('geolocation' in navigator)) {
+    statusEl.textContent = 'Geolocation is not available in this browser.';
+    return;
+  }
+  statusEl.textContent = '📍 Locating…';
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const { latitude, longitude } = pos.coords;
+    document.getElementById('addr-lat').value = latitude;
+    document.getElementById('addr-lng').value = longitude;
+    statusEl.textContent = `📍 Location found (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) — looking up address…`;
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error('lookup failed');
+      const data = await res.json();
+      const addr = data.address || {};
+      const line1 = [addr.house_number, addr.road].filter(Boolean).join(' ') || data.display_name || '';
+      if (line1) document.getElementById('addr-line1').value = line1;
+      document.getElementById('addr-city').value = addr.city || addr.town || addr.village || addr.hamlet || '';
+      document.getElementById('addr-state').value = addr.state || '';
+      document.getElementById('addr-zip').value = addr.postcode || '';
+      statusEl.textContent = '📍 Address filled in from your location — check it over before saving.';
+    } catch (e) {
+      statusEl.textContent = '📍 Got your coordinates, but could not look up the street address — please fill it in manually.';
+    }
+  }, (err) => {
+    statusEl.textContent = err.code === err.PERMISSION_DENIED
+      ? 'Location permission denied — you can still enter your address manually.'
+      : 'Could not get your location — please enter your address manually.';
+  }, { enableHighAccuracy: true, timeout: 10000 });
 };
 
 document.getElementById('cart-btn').onclick = () => { renderCart(); openOverlay('cart-overlay'); };

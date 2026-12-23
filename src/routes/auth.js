@@ -34,7 +34,8 @@ function makeToken(user) {
 
 function toUserJson(user) {
   return {
-    id: user.id, name: user.name, email: user.email, isAdmin: !!user.is_admin, isMember: !!user.is_member,
+    id: user.id, name: user.name, email: user.email, phone: user.phone || null,
+    isAdmin: !!user.is_admin, isMember: !!user.is_member,
     membershipPlan: user.membership_plan || null, membershipExpiresAt: user.membership_expires_at || null,
   };
 }
@@ -121,7 +122,13 @@ router.patch('/membership', requireAuth, (req, res) => {
 router.patch('/profile', requireAuth, (req, res) => {
   const name = cleanString(req.body?.name, 100);
   if (!name) return res.status(400).json({ error: 'name is required' });
-  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.sub);
+  const phoneRaw = req.body?.phone;
+  const phone = phoneRaw === undefined ? undefined : (cleanString(phoneRaw, 30) || null);
+  if (phone !== undefined) {
+    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(name, phone, req.user.sub);
+  } else {
+    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.sub);
+  }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.sub);
   res.json({ token: makeToken(user), user: toUserJson(user) });
 });
