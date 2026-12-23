@@ -27,6 +27,37 @@
 
 <nav id="category-chips" class="chips"></nav>
 
+<div class="filter-bar">
+  <label class="filter-field">Sort
+    <select id="sort-select">
+      <option value="relevance">Featured</option>
+      <option value="price-asc">Price: low to high</option>
+      <option value="price-desc">Price: high to low</option>
+      <option value="rating">Highest rated</option>
+      <option value="name">Name A–Z</option>
+    </select>
+  </label>
+  <label class="filter-field">Max price
+    <select id="price-filter">
+      <option value="">Any</option>
+      <option value="5">Under $5</option>
+      <option value="10">Under $10</option>
+      <option value="20">Under $20</option>
+    </select>
+  </label>
+  <label class="filter-field">Rating
+    <select id="rating-filter">
+      <option value="">Any</option>
+      <option value="4">4★ &amp; up</option>
+      <option value="3">3★ &amp; up</option>
+    </select>
+  </label>
+  <label class="filter-field checkbox-field">
+    <input type="checkbox" id="in-stock-filter"> In stock only
+  </label>
+  <button id="clear-filters-btn" class="btn-link">Clear filters</button>
+</div>
+
 <main>
   <div id="grid" class="grid"></div>
 </main>
@@ -127,6 +158,18 @@
     <div id="review-summary"></div>
     <div id="review-list"></div>
     <div id="review-form-wrap" style="margin-top:12px;"></div>
+    <div id="related-products-wrap" style="margin-top:20px;"></div>
+  </div>
+</div>
+
+<!-- Membership plan picker -->
+<div id="membership-overlay" class="overlay" style="display:none">
+  <div class="modal cart-modal">
+    <button class="close-btn" data-close="membership-overlay">✕</button>
+    <h2>FreshCart Membership</h2>
+    <p style="color:var(--muted); font-size:0.9rem;">Unlock member pricing on everything. Pick the term that works for you — longer terms cost less per month.</p>
+    <div id="membership-plans" class="plan-grid"></div>
+    <div id="membership-current" style="margin-top:14px;"></div>
   </div>
 </div>
 

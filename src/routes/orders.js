@@ -5,6 +5,7 @@ const stripe = require('../stripe');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { isNonNegativeInt, cleanString } = require('../validate');
 const { resolveCoupon } = require('./coupons');
+const { syncMembershipExpiry } = require('../membership');
 
 const router = express.Router();
 
@@ -46,8 +47,9 @@ router.post('/', requireAuth, async (req, res) => {
   }
 
   // Membership is re-checked against the DB right now — never trust a client-claimed
-  // status, and never trust client-sent prices either.
-  const buyer = db.prepare('SELECT is_member FROM users WHERE id = ?').get(req.user.sub);
+  // status, and never trust client-sent prices either. A lapsed membership
+  // plan is corrected here too, so an expired member can't still get member pricing.
+  const buyer = syncMembershipExpiry(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.sub));
   const isMember = !!(buyer && buyer.is_member);
 
   // Validate items + compute price server-side (never trust client-sent prices)
@@ -250,7 +252,7 @@ router.get('/mine', requireAuth, (req, res) => {
     ORDER BY o.created_at DESC
   `).all(req.user.sub);
 
-  const itemsStmt = db.prepare('SELECT name, unit_price, qty FROM order_items WHERE order_id = ?');
+  const itemsStmt = db.prepare('SELECT product_id, name, unit_price, qty FROM order_items WHERE order_id = ?');
   for (const o of orders) o.items = itemsStmt.all(o.id);
 
   res.json(orders);
@@ -266,7 +268,7 @@ router.get('/admin', requireAuth, requireAdmin, (req, res) => {
     ORDER BY o.created_at DESC
   `).all();
 
-  const itemsStmt = db.prepare('SELECT name, unit_price, qty FROM order_items WHERE order_id = ?');
+  const itemsStmt = db.prepare('SELECT product_id, name, unit_price, qty FROM order_items WHERE order_id = ?');
   for (const o of orders) o.items = itemsStmt.all(o.id);
 
   res.json(orders);

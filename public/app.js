@@ -15,6 +15,10 @@ let wishlistIds = new Set();
 let addresses = [];
 let appliedCoupon = null; // {code, discount}
 let activeProductId = null; // product currently open in the review modal
+let membershipPlans = [];
+let sortMode = 'relevance';
+let filters = { maxPrice: '', minRating: '', inStockOnly: false };
+let historyPollTimer = null;
 
 function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -71,34 +75,78 @@ function setAuthUI() {
 
 function renderMemberBanner() {
   const banner = document.getElementById('member-banner');
+  banner.style.display = 'flex';
+  banner.style.justifyContent = 'center';
+  banner.style.alignItems = 'center';
   if (!me) {
-    banner.style.display = 'flex';
-    banner.style.justifyContent = 'center';
-    banner.style.alignItems = 'center';
     banner.innerHTML = `Members get lower prices on every item. <button id="banner-join-btn">Join Membership</button>`;
     document.getElementById('banner-join-btn').onclick = () => openOverlay('auth-overlay');
     return;
   }
-  banner.style.display = 'flex';
-  banner.style.justifyContent = 'center';
-  banner.style.alignItems = 'center';
   if (me.isMember) {
-    banner.innerHTML = `You're a Member — saving on every item. <button id="banner-leave-btn">Leave membership</button>`;
-    document.getElementById('banner-leave-btn').onclick = () => toggleMembership(false);
+    const until = me.membershipExpiresAt ? new Date(me.membershipExpiresAt).toLocaleDateString() : '';
+    banner.innerHTML = `You're a Member (${planLabel(me.membershipPlan)}) — saving on every item${until ? `, renews/expires ${until}` : ''}. <button id="banner-manage-btn">Manage membership</button>`;
+    document.getElementById('banner-manage-btn').onclick = openMembershipOverlay;
   } else {
-    banner.innerHTML = `Join Membership to unlock lower prices on everything. <button id="banner-join-btn">Join now (demo)</button>`;
-    document.getElementById('banner-join-btn').onclick = () => toggleMembership(true);
+    banner.innerHTML = `Join Membership to unlock lower prices on everything. <button id="banner-join-btn">See plans</button>`;
+    document.getElementById('banner-join-btn').onclick = openMembershipOverlay;
   }
 }
 
-async function toggleMembership(join) {
+function planLabel(planId) {
+  const plan = membershipPlans.find(p => p.id === planId);
+  return plan ? plan.label : planId;
+}
+
+async function openMembershipOverlay() {
+  if (!me) { openOverlay('auth-overlay'); return; }
+  if (membershipPlans.length === 0) await loadMembershipPlans();
+  renderMembershipOverlay();
+  openOverlay('membership-overlay');
+}
+
+async function loadMembershipPlans() {
   try {
-    const data = await api('/api/auth/membership', { method: 'PATCH', body: JSON.stringify({ join }) });
+    membershipPlans = await api('/api/auth/membership/plans');
+  } catch (e) {
+    membershipPlans = [];
+  }
+}
+
+function renderMembershipOverlay() {
+  const wrap = document.getElementById('membership-plans');
+  wrap.innerHTML = membershipPlans.map(p => {
+    const current = me.membershipPlan === p.id;
+    return `
+      <div class="plan-card ${current ? 'current' : ''}">
+        ${p.savingsPct > 0 ? `<div class="plan-badge">Save ${p.savingsPct}%</div>` : ''}
+        <div class="plan-name">${p.label}</div>
+        <div class="plan-price">${money(p.pricePerMonth)}<span>/mo</span></div>
+        <div class="plan-total">Billed ${money(p.totalPrice)} every ${p.months === 1 ? 'month' : p.months + ' months'}</div>
+        <button class="btn-primary" data-plan="${p.id}" ${current ? 'disabled' : ''} style="width:100%; margin-top:10px;">
+          ${current ? 'Current plan' : 'Select'}
+        </button>
+      </div>
+    `;
+  }).join('');
+  wrap.querySelectorAll('[data-plan]').forEach(btn => btn.onclick = () => selectMembershipPlan(btn.dataset.plan));
+
+  document.getElementById('membership-current').innerHTML = me.isMember
+    ? `<button class="btn-link" id="leave-membership-btn">Cancel membership</button>`
+    : '';
+  const leaveBtn = document.getElementById('leave-membership-btn');
+  if (leaveBtn) leaveBtn.onclick = () => selectMembershipPlan('none');
+}
+
+async function selectMembershipPlan(plan) {
+  try {
+    const data = await api('/api/auth/membership', { method: 'PATCH', body: JSON.stringify({ plan }) });
     me = data.user;
     token = data.token;
     localStorage.setItem('fc_user', JSON.stringify(me));
     localStorage.setItem('fc_token', token);
     setAuthUI();
+    renderMembershipOverlay();
     renderGrid();
     renderCart();
   } catch (e) {
@@ -171,14 +219,27 @@ function renderGrid() {
   const grid = document.getElementById('grid');
   const q = (document.getElementById('search').value || '').toLowerCase();
   const isMember = !!(me && me.isMember);
-  const filtered = products.filter(p =>
-    (activeCategory === 'All' || p.category === activeCategory) &&
-    p.name.toLowerCase().includes(q)
-  );
+  let filtered = products.filter(p => {
+    if (activeCategory !== 'All' && p.category !== activeCategory) return false;
+    if (q && !p.name.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) return false;
+    const price = isMember ? p.price : (p.list_price ?? p.price);
+    if (filters.maxPrice && price > Number(filters.maxPrice)) return false;
+    if (filters.minRating && (p.rating_avg || 0) < Number(filters.minRating)) return false;
+    if (filters.inStockOnly && p.stock <= 0) return false;
+    return true;
+  });
+
+  switch (sortMode) {
+    case 'price-asc': filtered.sort((a, b) => effectivePrice(a) - effectivePrice(b)); break;
+    case 'price-desc': filtered.sort((a, b) => effectivePrice(b) - effectivePrice(a)); break;
+    case 'rating': filtered.sort((a, b) => (b.rating_avg || 0) - (a.rating_avg || 0)); break;
+    case 'name': filtered.sort((a, b) => a.name.localeCompare(b.name)); break;
+    default: break;
+  }
 
   grid.innerHTML = '';
   if (filtered.length === 0) {
-    grid.innerHTML = `<div class="empty-state">No products match.</div>`;
+    grid.innerHTML = `<div class="empty-state">No products match. Try clearing a filter.</div>`;
     return;
   }
 
@@ -349,7 +410,32 @@ async function openProductReviews(productId) {
     <div class="unit">${p.unit}</div>
   `;
   await loadReviews(productId);
+  renderRelatedProducts(productId);
   openOverlay('product-overlay');
+}
+
+function renderRelatedProducts(productId) {
+  const p = products.find(pr => pr.id === productId);
+  const wrap = document.getElementById('related-products-wrap');
+  if (!p) { wrap.innerHTML = ''; return; }
+  const related = products
+    .filter(pr => pr.id !== productId && pr.category === p.category)
+    .sort((a, b) => (b.rating_avg || 0) - (a.rating_avg || 0))
+    .slice(0, 4);
+  if (related.length === 0) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `
+    <h3>You might also like</h3>
+    <div class="related-row">
+      ${related.map(r => `
+        <button class="related-card" data-related="${r.id}">
+          <div class="emoji">${r.emoji}</div>
+          <div class="name">${r.name}</div>
+          <div class="unit">${money(effectivePrice(r))}</div>
+        </button>
+      `).join('')}
+    </div>
+  `;
+  wrap.querySelectorAll('[data-related]').forEach(btn => btn.onclick = () => openProductReviews(btn.dataset.related));
 }
 
 async function loadReviews(productId) {
@@ -599,68 +685,120 @@ async function submitPayment() {
 }
 
 // ---------- Order history ----------
+const TRACKING_STEPS = ['pending_payment', 'paid', 'preparing', 'out_for_delivery', 'delivered'];
+const STEP_LABELS = { pending_payment: 'Placed', paid: 'Paid', preparing: 'Preparing', out_for_delivery: 'Out for delivery', delivered: 'Delivered' };
+// Statuses that still change on their own, so the list is worth auto-refreshing.
+const LIVE_STATUSES = ['pending_payment', 'paid', 'preparing', 'out_for_delivery'];
+
 async function openHistory() {
+  await refreshHistory();
+  openOverlay('history-overlay');
+  if (historyPollTimer) clearInterval(historyPollTimer);
+  historyPollTimer = setInterval(refreshHistory, 6000);
+}
+
+async function refreshHistory() {
   try {
     const orders = await api('/api/orders/mine');
-    const list = document.getElementById('history-list');
-    if (orders.length === 0) {
-      list.innerHTML = `<div class="empty-state">No orders yet.</div>`;
-    } else {
-      const cancellable = ['pending_payment', 'paid'];
-      const TRACKING_STEPS = ['pending_payment', 'paid', 'preparing', 'out_for_delivery', 'delivered'];
-      const STEP_LABELS = { pending_payment: 'Placed', paid: 'Paid', preparing: 'Preparing', out_for_delivery: 'Out for delivery', delivered: 'Delivered' };
-      list.innerHTML = orders.map(o => {
-        const terminalBad = o.status === 'cancelled' || o.status === 'payment_failed';
-        const currentIdx = TRACKING_STEPS.indexOf(o.status);
-        const tracker = terminalBad ? '' : `
-          <div class="tracker">
-            ${TRACKING_STEPS.map((s, i) => `
-              <div class="tracker-step ${i <= currentIdx ? 'done' : ''}">
-                <div class="tracker-dot"></div>
-                <div class="tracker-label">${STEP_LABELS[s]}</div>
-              </div>
-            `).join('')}
-          </div>`;
-        const driverInfo = o.driver_name
-          ? `<div style="font-size:0.85rem; margin-top:6px;">🚗 Driver: ${o.driver_name}${o.driver_phone ? ` (${o.driver_phone})` : ''}</div>`
-          : '';
-        const etaInfo = o.estimated_delivery
-          ? `<div style="font-size:0.85rem; margin-top:4px;">⏱ Estimated delivery: ${o.estimated_delivery}</div>`
-          : '';
-        return `
-        <div class="history-order">
-          <div class="top-row">
-            <span>${new Date(o.created_at).toLocaleString()}</span>
-            <span class="status">${o.status.replace(/_/g, ' ')}</span>
-          </div>
-          ${tracker}
-          <div style="margin:8px 0; font-size:0.9rem;">${o.items.map(it => `${it.name} × ${it.qty}`).join(', ')}</div>
-          ${etaInfo}
-          ${driverInfo}
-          <div style="display:flex; justify-content:space-between; font-weight:700; margin-top:6px;">
-            <span>${o.slot_label}</span><span>${money(o.total)}</span>
-          </div>
-          ${o.discount_amount > 0 ? `<div style="font-size:0.8rem; color:var(--muted);">Coupon ${o.coupon_code} applied: −${money(o.discount_amount)}</div>` : ''}
-          ${cancellable.includes(o.status) ? `<button class="btn-link" data-cancel="${o.id}" style="margin-top:8px;">Cancel order</button>` : ''}
-        </div>
-      `;
-      }).join('');
-      list.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => cancelOrder(btn.dataset.cancel));
+    renderHistoryList(orders);
+    if (historyPollTimer && !orders.some(o => LIVE_STATUSES.includes(o.status))) {
+      clearInterval(historyPollTimer);
+      historyPollTimer = null;
     }
-    openOverlay('history-overlay');
   } catch (e) {
-    alert(e.message);
+    if (!historyPollTimer) alert(e.message); // stay quiet on background poll failures
   }
+}
+
+function renderHistoryList(orders) {
+  const list = document.getElementById('history-list');
+  if (orders.length === 0) {
+    list.innerHTML = `<div class="empty-state">No orders yet.</div>`;
+    return;
+  }
+  const cancellable = ['pending_payment', 'paid'];
+  list.innerHTML = orders.map(o => {
+    const terminalBad = o.status === 'cancelled' || o.status === 'payment_failed';
+    const currentIdx = TRACKING_STEPS.indexOf(o.status);
+    const tracker = terminalBad ? '' : `
+      <div class="tracker">
+        ${TRACKING_STEPS.map((s, i) => `
+          <div class="tracker-step ${i <= currentIdx ? 'done' : ''} ${i === currentIdx ? 'current' : ''}">
+            <div class="tracker-dot"></div>
+            <div class="tracker-label">${STEP_LABELS[s]}</div>
+          </div>
+        `).join('')}
+      </div>`;
+    const driverInfo = o.driver_name
+      ? `<div style="font-size:0.85rem; margin-top:6px;">🚗 Driver: ${o.driver_name}${o.driver_phone ? ` (${o.driver_phone})` : ''}</div>`
+      : '';
+    const etaInfo = o.estimated_delivery
+      ? `<div style="font-size:0.85rem; margin-top:4px;">⏱ Estimated delivery: ${o.estimated_delivery}</div>`
+      : '';
+    return `
+    <div class="history-order">
+      <div class="top-row">
+        <span>${new Date(o.created_at).toLocaleString()}</span>
+        <span class="status">${o.status.replace(/_/g, ' ')}${LIVE_STATUSES.includes(o.status) ? ' <span class="live-dot" title="Updating live"></span>' : ''}</span>
+      </div>
+      ${tracker}
+      <div style="margin:8px 0; font-size:0.9rem;">${o.items.map(it => `${it.name} × ${it.qty}`).join(', ')}</div>
+      ${etaInfo}
+      ${driverInfo}
+      <div style="display:flex; justify-content:space-between; font-weight:700; margin-top:6px;">
+        <span>${o.slot_label}</span><span>${money(o.total)}</span>
+      </div>
+      ${o.discount_amount > 0 ? `<div style="font-size:0.8rem; color:var(--muted);">Coupon ${o.coupon_code} applied: −${money(o.discount_amount)}</div>` : ''}
+      <div style="display:flex; gap:10px; margin-top:8px;">
+        ${cancellable.includes(o.status) ? `<button class="btn-link" data-cancel="${o.id}">Cancel order</button>` : ''}
+        <button class="btn-link" data-reorder="${o.id}">Buy it again</button>
+      </div>
+    </div>
+  `;
+  }).join('');
+  list.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => cancelOrder(btn.dataset.cancel));
+  list.querySelectorAll('[data-reorder]').forEach(btn => btn.onclick = () => reorder(btn.dataset.reorder, orders));
 }
 
 async function cancelOrder(orderId) {
   if (!confirm('Cancel this order?')) return;
   try {
     await api(`/api/orders/${orderId}/cancel`, { method: 'PATCH' });
-    await openHistory();
+    await refreshHistory();
   } catch (e) {
     alert(e.message);
   }
+}
+
+// "Buy it again" (Instacart/Amazon-style): re-add every item from a past
+// order to the cart, in whatever quantity is still in stock.
+function reorder(orderId, orders) {
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  let added = 0, limited = 0, unavailable = 0;
+  for (const it of order.items) {
+    const p = products.find(pr => pr.id === it.productId || pr.id === it.product_id);
+    if (!p || p.stock <= 0) { unavailable++; continue; }
+    const existing = cart.find(c => c.productId === p.id);
+    const already = existing ? existing.qty : 0;
+    const want = already + it.qty;
+    const capped = Math.min(want, p.stock);
+    if (capped <= already) continue;
+    if (capped < want) limited++;
+    if (existing) existing.qty = capped;
+    else cart.push({ productId: p.id, qty: capped });
+    added++;
+  }
+  renderGrid();
+  renderCart();
+  closeOverlay('history-overlay');
+  if (historyPollTimer) { clearInterval(historyPollTimer); historyPollTimer = null; }
+  openOverlay('cart-overlay');
+  renderCart();
+  let msg = added > 0 ? `Added ${added} item${added === 1 ? '' : 's'} to your cart.` : `Nothing from that order could be added.`;
+  if (limited > 0) msg += ` Some quantities were reduced due to stock.`;
+  if (unavailable > 0) msg += ` ${unavailable} item${unavailable === 1 ? ' is' : 's are'} no longer available.`;
+  if (added > 0 || limited > 0 || unavailable > 0) alert(msg);
 }
 
 // ---------- Overlay helpers ----------
@@ -689,7 +827,10 @@ function openAccountOverlay(initialTab) {
 }
 
 // ---------- Wiring ----------
-document.querySelectorAll('[data-close]').forEach(btn => btn.onclick = () => closeOverlay(btn.dataset.close));
+document.querySelectorAll('[data-close]').forEach(btn => btn.onclick = () => {
+  closeOverlay(btn.dataset.close);
+  if (btn.dataset.close === 'history-overlay' && historyPollTimer) { clearInterval(historyPollTimer); historyPollTimer = null; }
+});
 
 document.querySelectorAll('#auth-overlay .tab-btn[data-tab]').forEach(btn => {
   btn.onclick = () => {
@@ -799,6 +940,21 @@ document.getElementById('coupon-apply-btn').onclick = applyCoupon;
 document.getElementById('checkout-address-skip-btn').onclick = async () => { chosenAddressId = null; closeOverlay('checkout-address-overlay'); await openPayment(); };
 document.getElementById('checkout-address-manage-btn').onclick = () => { closeOverlay('checkout-address-overlay'); openAccountOverlay('addresses'); };
 document.getElementById('search').oninput = renderGrid;
+document.getElementById('sort-select').onchange = (e) => { sortMode = e.target.value; renderGrid(); };
+document.getElementById('price-filter').onchange = (e) => { filters.maxPrice = e.target.value; renderGrid(); };
+document.getElementById('rating-filter').onchange = (e) => { filters.minRating = e.target.value; renderGrid(); };
+document.getElementById('in-stock-filter').onchange = (e) => { filters.inStockOnly = e.target.checked; renderGrid(); };
+document.getElementById('clear-filters-btn').onclick = () => {
+  sortMode = 'relevance';
+  filters = { maxPrice: '', minRating: '', inStockOnly: false };
+  document.getElementById('sort-select').value = 'relevance';
+  document.getElementById('price-filter').value = '';
+  document.getElementById('rating-filter').value = '';
+  document.getElementById('in-stock-filter').checked = false;
+  document.getElementById('search').value = '';
+  renderGrid();
+};
 
 setAuthUI();
 loadProducts();
+loadMembershipPlans();

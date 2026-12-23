@@ -119,6 +119,8 @@ const migrations = [
   `ALTER TABLE orders ADD COLUMN admin_notes TEXT`,
   `ALTER TABLE orders ADD COLUMN driver_name TEXT`,
   `ALTER TABLE orders ADD COLUMN driver_phone TEXT`,
+  `ALTER TABLE users ADD COLUMN membership_plan TEXT`,
+  `ALTER TABLE users ADD COLUMN membership_expires_at INTEGER`,
 ];
 for (const sql of migrations) {
   try { db.exec(sql); } catch (e) { /* column already exists — fine */ }
